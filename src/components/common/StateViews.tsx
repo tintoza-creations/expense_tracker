@@ -130,13 +130,13 @@ export function SetupRequiredScreen() {
         </CardHeader>
         <CardContent className="space-y-4 text-sm text-muted-foreground">
           <p>
-            Environment variables <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">VITE_SUPABASE_URL</code> and{' '}
-            <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">VITE_SUPABASE_PUBLISHABLE_KEY</code> are not configured yet.
+            Supabase URL and publishable/anon key environment variables are missing in this build
+            (<code className="rounded bg-muted px-1.5 py-0.5 text-foreground">VITE_SUPABASE_URL</code> /{' '}
+            <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">NEXT_PUBLIC_SUPABASE_URL</code>).
           </p>
           <ol className="list-decimal space-y-2 pl-5 text-xs leading-relaxed">
-            <li>Create a Supabase project and run the SQL migrations in <code className="rounded bg-muted px-1">supabase/migrations/</code>.</li>
-            <li>Copy <code className="rounded bg-muted px-1">.env.example</code> to <code className="rounded bg-muted px-1">.env.local</code>.</li>
-            <li>Paste your Project URL and Publishable Key, then restart the dev server.</li>
+            <li>For local dev: copy <code className="rounded bg-muted px-1">.env.example</code> to <code className="rounded bg-muted px-1">.env.local</code>, add your URL and key, and restart the dev server.</li>
+            <li>For Vercel: verify <code className="rounded bg-muted px-1">VITE_SUPABASE_URL</code> &amp; <code className="rounded bg-muted px-1">VITE_SUPABASE_PUBLISHABLE_KEY</code> (or <code className="rounded bg-muted px-1">NEXT_PUBLIC_SUPABASE_URL</code> &amp; <code className="rounded bg-muted px-1">NEXT_PUBLIC_SUPABASE_ANON_KEY</code>) are set for Production/Preview, then <strong>Redeploy</strong>.</li>
           </ol>
         </CardContent>
       </Card>
