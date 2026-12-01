@@ -3,7 +3,6 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Pencil, PiggyBank, Plus, Target, Trash2 } from 'lucide-react';
-import { MonthSelector } from '@/components/common/MonthSelector';
 import {
   EmptyState,
   ErrorState,
@@ -56,7 +55,6 @@ type DepositFormValues = z.infer<typeof depositSchema>;
 const GOAL_COLORS = ['#c026d3', '#db2777', '#9333ea', '#e11d48', '#10b981'];
 
 export function SavingsPage() {
-  const [monthKey, setMonthKey] = useState(getCurrentMonthKey);
   const [goalDialogOpen, setGoalDialogOpen] = useState(false);
   const [editGoal, setEditGoal] = useState<SavingsGoal | null>(null);
   const [depositGoal, setDepositGoal] = useState<SavingsGoal | null>(null);
@@ -138,14 +136,13 @@ export function SavingsPage() {
   }
 
   const { goals, contributions } = savingsQuery.data;
-  const progressList = calculateGoalProgress(goals, contributions, monthKey);
+  const progressList = calculateGoalProgress(goals, contributions, getCurrentMonthKey());
   const totalAccumulated = progressList.reduce((sum, p) => sum + p.accumulated, 0);
-  const monthTargetTotal = goals
+  const totalTargetAmount = goals.reduce((sum, g) => sum + g.target_amount, 0);
+  const totalRemainingToGoals = progressList.reduce((sum, p) => sum + p.remaining, 0);
+  const monthlyTargetSum = goals
     .filter((g) => g.is_active)
     .reduce((sum, g) => sum + g.monthly_target, 0);
-  const monthContributedTotal = contributions
-    .filter((c) => c.month_key === monthKey)
-    .reduce((sum, c) => sum + c.amount, 0);
 
   const onSaveGoal = async (values: GoalFormValues) => {
     setBanner(null);
@@ -205,16 +202,13 @@ export function SavingsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Savings & Goals</h1>
           <p className="text-sm text-muted-foreground">
-            Track monthly savings targets, deposits, and cumulative goal progress
+            Track all savings goals, deposits, and cumulative progress
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <MonthSelector monthKey={monthKey} onChange={setMonthKey} />
-          <Button onClick={() => setGoalDialogOpen(true)}>
-            <Plus className="h-4 w-4" />
-            <span>New Goal</span>
-          </Button>
-        </div>
+        <Button onClick={() => setGoalDialogOpen(true)}>
+          <Plus className="h-4 w-4" />
+          <span>New Goal</span>
+        </Button>
       </div>
 
       {banner && (
@@ -233,32 +227,34 @@ export function SavingsPage() {
             <CardTitle className="text-2xl font-bold">{formatINR(totalAccumulated)}</CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-xs text-fuchsia-100/90">Across {goals.length} savings goal(s)</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Saved in {monthKey}</CardDescription>
-            <CardTitle className="text-2xl font-bold">{formatINR(monthContributedTotal)}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <p className="text-xs text-muted-foreground">
-              Monthly target: {formatINR(monthTargetTotal)}
+            <p className="text-xs text-fuchsia-100/90">
+              {contributions.length} deposit(s) across {goals.length} goal(s)
             </p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Remaining Monthly Target</CardDescription>
+            <CardDescription>Total Goal Targets</CardDescription>
+            <CardTitle className="text-2xl font-bold">{formatINR(totalTargetAmount)}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">
+              Planned monthly target: {formatINR(monthlyTargetSum)}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="pb-2">
+            <CardDescription>Remaining to Reach Goals</CardDescription>
             <CardTitle className="text-2xl font-bold text-primary">
-              {formatINR(Math.max(0, monthTargetTotal - monthContributedTotal))}
+              {formatINR(totalRemainingToGoals)}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-muted-foreground">
-              Only actual deposits reduce Available Balance
+              Actual deposits reduce Available Balance
             </p>
           </CardContent>
         </Card>
@@ -269,7 +265,7 @@ export function SavingsPage() {
         <EmptyState
           icon={<Target className="h-5 w-5" />}
           title="No savings goals yet"
-          description="Create a savings goal like Emergency Fund or Vacation to track monthly deposits."
+          description="Create a savings goal like Emergency Fund or Vacation to track deposits."
           action={
             <Button size="sm" onClick={() => setGoalDialogOpen(true)}>
               <Plus className="h-4 w-4" />
@@ -279,7 +275,7 @@ export function SavingsPage() {
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {progressList.map(({ goal, accumulated, monthContributed, percentComplete, remaining }) => (
+          {progressList.map(({ goal, accumulated, percentComplete, remaining }) => (
             <Card key={goal.id}>
               <CardHeader className="pb-3 flex flex-row items-start justify-between space-y-0">
                 <div className="space-y-1">
@@ -328,9 +324,7 @@ export function SavingsPage() {
                   <Progress value={percentComplete} indicatorColor={goal.color} />
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                     <span>Remaining: {formatINR(remaining)}</span>
-                    <span>
-                      This month: {formatINR(monthContributed)} / {formatINR(goal.monthly_target)}
-                    </span>
+                    <span>Monthly target: {formatINR(goal.monthly_target)}</span>
                   </div>
                 </div>
 
@@ -348,18 +342,18 @@ export function SavingsPage() {
         </div>
       )}
 
-      {/* Recent Contributions */}
+      {/* All Savings Contributions */}
       <Card>
         <CardHeader>
-          <CardTitle>Recent Savings Deposits</CardTitle>
-          <CardDescription>Actual contributions recorded against your goals</CardDescription>
+          <CardTitle>All Savings Deposits</CardTitle>
+          <CardDescription>Complete history of actual contributions against your goals</CardDescription>
         </CardHeader>
         <CardContent>
           {contributions.length === 0 ? (
             <p className="text-xs text-muted-foreground">No deposits recorded yet.</p>
           ) : (
             <div className="divide-y divide-border">
-              {contributions.slice(0, 10).map((c) => (
+              {contributions.map((c) => (
                 <div key={c.id} className="flex items-center justify-between py-3 gap-3">
                   <div>
                     <div className="flex items-center gap-2">

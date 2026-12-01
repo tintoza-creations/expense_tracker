@@ -266,12 +266,14 @@ export function useFinanceMutations() {
         upsertRecurringExpense(user!.id, payload),
       onSuccess: () => {
         qc.invalidateQueries({ queryKey: ['recurring-expenses'] });
+        invalidateFinance();
       },
     }),
     deleteRecurringExpense: useMutation({
       mutationFn: (id: string) => deleteRecurringExpense(user!.id, id),
       onSuccess: () => {
         qc.invalidateQueries({ queryKey: ['recurring-expenses'] });
+        invalidateFinance();
       },
     }),
     upsertSavingsGoal: useMutation({

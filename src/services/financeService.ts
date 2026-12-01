@@ -245,6 +245,8 @@ export async function upsertRecurringExpense(
   }
 ): Promise<RecurringExpense> {
   const { id, ...rest } = payload;
+  const currentMonthKey = getCurrentMonthKey();
+
   if (id) {
     const { data, error } = await supabase
       .from('recurring_expenses')
@@ -254,18 +256,74 @@ export async function upsertRecurringExpense(
       .select('*, expense_categories(id, name, color, icon)')
       .single();
     if (error) throw error;
-    return normalizeRecurring(data as RecurringExpense);
+    const updated = normalizeRecurring(data as RecurringExpense);
+
+    if (!updated.is_active) {
+      // Remove unpaid current/future generated rows when paused
+      const { error: delErr } = await supabase
+        .from('monthly_expenses')
+        .delete()
+        .eq('user_id', userId)
+        .eq('recurring_expense_id', updated.id)
+        .gte('month_key', currentMonthKey)
+        .eq('paid_amount', 0)
+        .eq('status', 'pending');
+      if (delErr) throw delErr;
+    } else {
+      // Update unpaid current/future snapshots with new template values
+      const { error: updErr } = await supabase
+        .from('monthly_expenses')
+        .update({
+          title: updated.name,
+          planned_amount: updated.amount,
+          category_id: updated.category_id,
+          category_name: updated.expense_categories?.name ?? 'Uncategorized',
+          category_color: updated.expense_categories?.color ?? '#c026d3',
+          notes: updated.notes,
+        })
+        .eq('user_id', userId)
+        .eq('recurring_expense_id', updated.id)
+        .gte('month_key', currentMonthKey)
+        .eq('paid_amount', 0)
+        .eq('status', 'pending');
+      if (updErr) throw updErr;
+
+      // Also ensure any already-generated current/future month gets this item if missing
+      await generateMonthlyPlan(userId, currentMonthKey);
+    }
+
+    return updated;
   }
+
   const { data, error } = await supabase
     .from('recurring_expenses')
     .insert({ ...rest, user_id: userId })
     .select('*, expense_categories(id, name, color, icon)')
     .single();
   if (error) throw error;
-  return normalizeRecurring(data as RecurringExpense);
+  const created = normalizeRecurring(data as RecurringExpense);
+
+  if (created.is_active) {
+    await generateMonthlyPlan(userId, currentMonthKey);
+  }
+
+  return created;
 }
 
 export async function deleteRecurringExpense(userId: string, id: string): Promise<void> {
+  const currentMonthKey = getCurrentMonthKey();
+
+  // Remove unpaid current/future generated rows BEFORE deleting template (preserving paid/past history)
+  const { error: cleanupErr } = await supabase
+    .from('monthly_expenses')
+    .delete()
+    .eq('user_id', userId)
+    .eq('recurring_expense_id', id)
+    .gte('month_key', currentMonthKey)
+    .eq('paid_amount', 0)
+    .eq('status', 'pending');
+  if (cleanupErr) throw cleanupErr;
+
   const { error } = await supabase
     .from('recurring_expenses')
     .delete()
