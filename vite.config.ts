@@ -22,7 +22,10 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
         cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         navigateFallback: '/index.html',
+        navigateFallbackDenylist: [/^\/assets\//, /^\/icons\//, /\/[^/?]+\.[^/]+$/],
         runtimeCaching: [
           {
             // Never cache authenticated Supabase API responses or financial records
