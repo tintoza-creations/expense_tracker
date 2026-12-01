@@ -1,0 +1,25 @@
+{
+  "name": "My Expense Tracker",
+  "short_name": "Expenses",
+  "description": "Personal finance manager for salary, recurring expenses, monthly checklists, savings goals, and financial reports.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fdf4ff",
+  "theme_color": "#c026d3",
+  "icons": [
+    {
+      "src": "/icons/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

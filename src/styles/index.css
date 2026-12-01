@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-background: #fdf8fd;
+  --color-foreground: #270933;
+  --color-card: #ffffff;
+  --color-card-foreground: #270933;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #270933;
+  --color-primary: #c026d3;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #fae8ff;
+  --color-secondary-foreground: #701a75;
+  --color-muted: #f8effa;
+  --color-muted-foreground: #6b4e77;
+  --color-accent: #f5d0fe;
+  --color-accent-foreground: #701a75;
+  --color-destructive: #e11d48;
+  --color-destructive-foreground: #ffffff;
+  --color-border: #f0d7f6;
+  --color-input: #e9c4f2;
+  --color-ring: #c026d3;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html,
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100vh;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* Custom subtle magenta scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #fdf4ff;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #e879f9;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #c026d3;
+}
