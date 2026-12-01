@@ -50,6 +50,7 @@ export interface RecurringExpense {
   created_at: string;
   updated_at: string;
   expense_categories?: Pick<ExpenseCategory, 'id' | 'name' | 'color' | 'icon'> | null;
+  mapped_months?: string[];
 }
 
 export interface PlannedIncomeItem {

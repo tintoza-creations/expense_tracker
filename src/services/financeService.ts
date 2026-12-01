@@ -222,14 +222,35 @@ export async function deleteCategory(userId: string, id: string): Promise<void> 
 
 // Recurring Expenses
 export async function fetchRecurringExpenses(userId: string): Promise<RecurringExpense[]> {
-  const { data, error } = await supabase
-    .from('recurring_expenses')
-    .select('*, expense_categories(id, name, color, icon)')
-    .eq('user_id', userId)
-    .order('due_day', { ascending: true })
-    .order('created_at', { ascending: true });
-  if (error) throw error;
-  return (data as RecurringExpense[]).map(normalizeRecurring);
+  const [templatesRes, mappedRes] = await Promise.all([
+    supabase
+      .from('recurring_expenses')
+      .select('*, expense_categories(id, name, color, icon)')
+      .eq('user_id', userId)
+      .order('due_day', { ascending: true })
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('monthly_expenses')
+      .select('recurring_expense_id, month_key')
+      .eq('user_id', userId)
+      .not('recurring_expense_id', 'is', null),
+  ]);
+
+  if (templatesRes.error) throw templatesRes.error;
+  if (mappedRes.error) throw mappedRes.error;
+
+  const mappedByTemplate = new Map<string, string[]>();
+  for (const row of mappedRes.data as { recurring_expense_id: string | null; month_key: string }[]) {
+    if (!row.recurring_expense_id) continue;
+    const list = mappedByTemplate.get(row.recurring_expense_id) ?? [];
+    if (!list.includes(row.month_key)) list.push(row.month_key);
+    mappedByTemplate.set(row.recurring_expense_id, list);
+  }
+
+  return (templatesRes.data as RecurringExpense[]).map((row) => ({
+    ...normalizeRecurring(row),
+    mapped_months: (mappedByTemplate.get(row.id) ?? []).sort(),
+  }));
 }
 
 export async function upsertRecurringExpense(
@@ -258,37 +279,7 @@ export async function upsertRecurringExpense(
     if (error) throw error;
     const updated = normalizeRecurring(data as RecurringExpense);
 
-    if (!updated.is_active) {
-      // Remove unpaid current/future generated rows when paused
-      const { error: delErr } = await supabase
-        .from('monthly_expenses')
-        .delete()
-        .eq('user_id', userId)
-        .eq('recurring_expense_id', updated.id)
-        .gte('month_key', currentMonthKey)
-        .eq('paid_amount', 0)
-        .eq('status', 'pending');
-      if (delErr) throw delErr;
-    } else {
-      // Update unpaid current/future snapshots with new template values
-      const { error: updErr } = await supabase
-        .from('monthly_expenses')
-        .update({
-          title: updated.name,
-          planned_amount: updated.amount,
-          category_id: updated.category_id,
-          category_name: updated.expense_categories?.name ?? 'Uncategorized',
-          category_color: updated.expense_categories?.color ?? '#c026d3',
-          notes: updated.notes,
-        })
-        .eq('user_id', userId)
-        .eq('recurring_expense_id', updated.id)
-        .gte('month_key', currentMonthKey)
-        .eq('paid_amount', 0)
-        .eq('status', 'pending');
-      if (updErr) throw updErr;
-
-      // Also ensure any already-generated current/future month gets this item if missing
+    if (updated.is_active) {
       await generateMonthlyPlan(userId, currentMonthKey);
     }
 
@@ -311,18 +302,19 @@ export async function upsertRecurringExpense(
 }
 
 export async function deleteRecurringExpense(userId: string, id: string): Promise<void> {
-  const currentMonthKey = getCurrentMonthKey();
-
-  // Remove unpaid current/future generated rows BEFORE deleting template (preserving paid/past history)
-  const { error: cleanupErr } = await supabase
+  const { data: mappedRows, error: checkErr } = await supabase
     .from('monthly_expenses')
-    .delete()
+    .select('month_key')
     .eq('user_id', userId)
-    .eq('recurring_expense_id', id)
-    .gte('month_key', currentMonthKey)
-    .eq('paid_amount', 0)
-    .eq('status', 'pending');
-  if (cleanupErr) throw cleanupErr;
+    .eq('recurring_expense_id', id);
+  if (checkErr) throw checkErr;
+
+  if (mappedRows && mappedRows.length > 0) {
+    const months = Array.from(new Set(mappedRows.map((r) => r.month_key))).sort().join(', ');
+    throw new Error(
+      `Cannot delete this template because it is mapped to monthly plan(s): ${months}. Toggle it off to pause for future months instead.`
+    );
+  }
 
   const { error } = await supabase
     .from('recurring_expenses')

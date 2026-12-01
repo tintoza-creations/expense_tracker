@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Info, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Info, Lock, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   EmptyState,
   ErrorState,
@@ -127,6 +127,31 @@ export function RecurringExpensesTab() {
     }
   };
 
+  const handleDeleteTemplate = async (tpl: RecurringExpense) => {
+    setBanner(null);
+    const mappedMonths = tpl.mapped_months ?? [];
+    if (mappedMonths.length > 0) {
+      setBanner({
+        type: 'error',
+        message: `"${tpl.name}" is mapped to monthly plan(s): ${mappedMonths.join(', ')}. Toggle it off to pause for future months instead of deleting.`,
+      });
+      return;
+    }
+
+    try {
+      await deleteRecurringExpense.mutateAsync(tpl.id);
+      setBanner({
+        type: 'success',
+        message: `Deleted unused template "${tpl.name}".`,
+      });
+    } catch (err) {
+      setBanner({
+        type: 'error',
+        message: err instanceof Error ? err.message : 'Could not delete recurring template',
+      });
+    }
+  };
+
   return (
     <div className="space-y-4">
       {banner && (
@@ -140,8 +165,8 @@ export function RecurringExpensesTab() {
       <div className="flex items-start gap-2.5 rounded-xl border border-fuchsia-200 bg-fuchsia-50/70 p-3.5 text-xs text-muted-foreground">
         <Info className="h-4 w-4 shrink-0 text-primary mt-0.5" />
         <span>
-          Editing a template (for example, changing PG Rent from ₹8,500 to ₹9,000) only applies to
-          newly generated months. Historical monthly snapshots are never altered.
+          Templates mapped to any month cannot be deleted (pause them instead to skip future months).
+          Only templates that have not been mapped to any month can be deleted.
         </span>
       </div>
 
@@ -166,68 +191,94 @@ export function RecurringExpensesTab() {
             />
           ) : (
             <div className="divide-y divide-border">
-              {templates.map((tpl) => (
-                <div
-                  key={tpl.id}
-                  className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{
-                          backgroundColor: tpl.expense_categories?.color ?? '#c026d3',
-                        }}
-                      />
-                      <p className="text-sm font-semibold">{tpl.name}</p>
-                      <Badge variant="outline">
-                        {tpl.expense_categories?.name ?? 'Uncategorized'}
-                      </Badge>
-                      <Badge variant="default">Due day {tpl.due_day}</Badge>
-                      {!tpl.is_active && <Badge variant="warning">Paused</Badge>}
-                    </div>
-                    {tpl.notes && (
-                      <p className="text-xs text-muted-foreground mt-0.5">{tpl.notes}</p>
-                    )}
-                  </div>
+              {templates.map((tpl) => {
+                const mappedMonths = tpl.mapped_months ?? [];
+                const isMapped = mappedMonths.length > 0;
 
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm font-bold">{formatINR(tpl.amount)}</span>
-                    <Switch
-                      checked={tpl.is_active}
-                      onCheckedChange={(checked) =>
-                        upsertRecurringExpense.mutate({
-                          id: tpl.id,
-                          name: tpl.name,
-                          amount: tpl.amount,
-                          category_id: tpl.category_id,
-                          due_day: tpl.due_day,
-                          is_active: checked,
-                          notes: tpl.notes,
-                        })
-                      }
-                      aria-label={`Toggle ${tpl.name}`}
-                    />
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      onClick={() => setEditing(tpl)}
-                      aria-label={`Edit ${tpl.name}`}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="text-muted-foreground hover:text-destructive"
-                      onClick={() => deleteRecurringExpense.mutateAsync(tpl.id)}
-                      aria-label={`Delete ${tpl.name}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                return (
+                  <div
+                    key={tpl.id}
+                    className="flex flex-col gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{
+                            backgroundColor: tpl.expense_categories?.color ?? '#c026d3',
+                          }}
+                        />
+                        <p className="text-sm font-semibold">{tpl.name}</p>
+                        <Badge variant="outline">
+                          {tpl.expense_categories?.name ?? 'Uncategorized'}
+                        </Badge>
+                        <Badge variant="default">Due day {tpl.due_day}</Badge>
+                        {isMapped && (
+                          <Badge variant="success">
+                            Mapped ({mappedMonths.length}{' '}
+                            {mappedMonths.length === 1 ? 'month' : 'months'})
+                          </Badge>
+                        )}
+                        {!tpl.is_active && <Badge variant="warning">Paused</Badge>}
+                      </div>
+                      {isMapped && (
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Used in: {mappedMonths.join(', ')} (protected from deletion)
+                        </p>
+                      )}
+                      {tpl.notes && (
+                        <p className="text-xs text-muted-foreground mt-0.5">{tpl.notes}</p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <span className="text-sm font-bold">{formatINR(tpl.amount)}</span>
+                      <Switch
+                        checked={tpl.is_active}
+                        onCheckedChange={(checked) =>
+                          upsertRecurringExpense.mutate({
+                            id: tpl.id,
+                            name: tpl.name,
+                            amount: tpl.amount,
+                            category_id: tpl.category_id,
+                            due_day: tpl.due_day,
+                            is_active: checked,
+                            notes: tpl.notes,
+                          })
+                        }
+                        aria-label={`Toggle ${tpl.name}`}
+                      />
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        onClick={() => setEditing(tpl)}
+                        aria-label={`Edit ${tpl.name}`}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        disabled={isMapped || deleteRecurringExpense.isPending}
+                        className={
+                          isMapped
+                            ? 'text-muted-foreground/40 cursor-not-allowed'
+                            : 'text-muted-foreground hover:text-destructive'
+                        }
+                        onClick={() => handleDeleteTemplate(tpl)}
+                        title={
+                          isMapped
+                            ? `Mapped to ${mappedMonths.join(', ')} — cannot delete`
+                            : `Delete ${tpl.name}`
+                        }
+                        aria-label={`Delete ${tpl.name}`}
+                      >
+                        {isMapped ? <Lock className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>

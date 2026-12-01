@@ -184,6 +184,7 @@ export function useFinanceMutations() {
     qc.invalidateQueries({ queryKey: ['transactions-all'] });
     qc.invalidateQueries({ queryKey: ['expense-item-payments'] });
     qc.invalidateQueries({ queryKey: ['savings'] });
+    qc.invalidateQueries({ queryKey: ['recurring-expenses'] });
   };
 
   return {
