@@ -4,9 +4,13 @@ import {
   calculateCategoryBreakdown,
   calculateGoalProgress,
   calculateMonthlySummary,
+  calculatePeriodPlannedIncome,
+  collectDistinctMonthKeys,
+  getActiveMonthlyIncomeTotal,
 } from '@/lib/calculations';
 import { formatINR } from '@/lib/currency';
 import type {
+  IncomeSource,
   MonthlyBudget,
   MonthlyExpense,
   SavingsContribution,
@@ -277,5 +281,51 @@ describe('Financial calculations', () => {
   it('formats Indian Rupees properly', () => {
     expect(formatINR(25000)).toBe('₹25,000');
     expect(formatINR(100000)).toBe('₹1,00,000');
+  });
+
+  it('computes live planned income from active monthly income_sources and period aggregations', () => {
+    const sources: IncomeSource[] = [
+      {
+        id: 'i1',
+        user_id: 'u1',
+        name: 'Primary Salary',
+        amount: 42000,
+        frequency: 'monthly',
+        is_salary: true,
+        is_active: true,
+        notes: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+      {
+        id: 'i2',
+        user_id: 'u1',
+        name: 'Paused Side Gig',
+        amount: 8000,
+        frequency: 'monthly',
+        is_salary: false,
+        is_active: false,
+        notes: null,
+        created_at: '2026-12-01T00:00:00Z',
+        updated_at: '2026-12-01T00:00:00Z',
+      },
+    ];
+
+    expect(getActiveMonthlyIncomeTotal(sources)).toBe(42000);
+
+    const pastBudget: MonthlyBudget = { ...budget, month_key: '2026-11', planned_income: 30000 };
+    const currentBudget: MonthlyBudget = { ...budget, month_key: '2026-12', planned_income: 25000 };
+
+    expect(
+      calculatePeriodPlannedIncome({
+        budgets: [pastBudget, currentBudget],
+        incomeSources: sources,
+        currentMonthKey: '2026-12',
+      })
+    ).toBe(72000);
+
+    expect(
+      collectDistinctMonthKeys(transactions, savingsContributions, [pastBudget, currentBudget], '2026-12')
+    ).toEqual(['2026-11', '2026-12']);
   });
 });

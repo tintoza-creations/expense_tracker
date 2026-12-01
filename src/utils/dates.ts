@@ -4,6 +4,14 @@ export function getCurrentMonthKey(): string {
   return format(new Date(), 'yyyy-MM');
 }
 
+export function getCurrentYear(): string {
+  return String(new Date().getFullYear());
+}
+
+export function getYearMonthKeys(year: string): string[] {
+  return Array.from({ length: 12 }, (_, idx) => `${year}-${String(idx + 1).padStart(2, '0')}`);
+}
+
 export function formatMonthLabel(monthKey: string): string {
   try {
     return format(parse(monthKey, 'yyyy-MM', new Date()), 'MMMM yyyy');

@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase';
 import { toNumeric } from '@/lib/currency';
+import { getCurrentMonthKey } from '@/utils/dates';
 import type {
   ExpenseCategory,
   IncomeSource,
@@ -109,6 +110,29 @@ export async function fetchIncomeSources(userId: string): Promise<IncomeSource[]
   return (data as IncomeSource[]).map(normalizeIncomeSource);
 }
 
+async function syncCurrentAndFuturePlannedIncome(userId: string): Promise<void> {
+  const sources = await fetchIncomeSources(userId);
+  const activeMonthly = sources.filter((s) => s.is_active && s.frequency === 'monthly');
+  const totalPlanned = activeMonthly.reduce((sum, s) => sum + toNumeric(s.amount), 0);
+  const snapshot = activeMonthly.map((s) => ({
+    income_source_id: s.id,
+    name: s.name,
+    amount: toNumeric(s.amount),
+    is_salary: s.is_salary,
+  }));
+
+  const currentMonthKey = getCurrentMonthKey();
+  const { error } = await supabase
+    .from('monthly_budgets')
+    .update({
+      planned_income: totalPlanned,
+      planned_income_snapshot: snapshot,
+    })
+    .eq('user_id', userId)
+    .gte('month_key', currentMonthKey);
+  if (error) throw error;
+}
+
 export async function upsertIncomeSource(
   userId: string,
   payload: Omit<IncomeSource, 'id' | 'user_id' | 'created_at' | 'updated_at'> & { id?: string }
@@ -123,6 +147,7 @@ export async function upsertIncomeSource(
       .select()
       .single();
     if (error) throw error;
+    await syncCurrentAndFuturePlannedIncome(userId);
     return normalizeIncomeSource(data as IncomeSource);
   }
   const { data, error } = await supabase
@@ -131,6 +156,7 @@ export async function upsertIncomeSource(
     .select()
     .single();
   if (error) throw error;
+  await syncCurrentAndFuturePlannedIncome(userId);
   return normalizeIncomeSource(data as IncomeSource);
 }
 
@@ -141,6 +167,7 @@ export async function deleteIncomeSource(userId: string, id: string): Promise<vo
     .eq('id', id)
     .eq('user_id', userId);
   if (error) throw error;
+  await syncCurrentAndFuturePlannedIncome(userId);
 }
 
 // Categories
@@ -538,4 +565,103 @@ export async function deleteSavingsContribution(userId: string, id: string): Pro
     .eq('id', id)
     .eq('user_id', userId);
   if (error) throw error;
+}
+
+export type DashboardPeriod = 'monthly' | 'yearly' | 'all';
+
+export interface DashboardPeriodData {
+  budgets: MonthlyBudget[];
+  monthlyExpenses: MonthlyExpense[];
+  transactions: Transaction[];
+  savingsContributions: SavingsContribution[];
+  incomeSources: IncomeSource[];
+}
+
+export async function fetchDashboardPeriodData(
+  userId: string,
+  params: { period: DashboardPeriod; monthKey: string; year: string }
+): Promise<DashboardPeriodData> {
+  const { period, monthKey, year } = params;
+
+  if (period === 'monthly') {
+    await generateMonthlyPlan(userId, monthKey);
+    const [budget, monthlyExpenses, transactions, savingsContributions, incomeSources] =
+      await Promise.all([
+        fetchMonthlyBudget(userId, monthKey),
+        fetchMonthlyExpenses(userId, monthKey),
+        fetchTransactions(userId, [monthKey]),
+        fetchSavingsContributions(userId, [monthKey]),
+        fetchIncomeSources(userId),
+      ]);
+    return {
+      budgets: budget ? [budget] : [],
+      monthlyExpenses,
+      transactions,
+      savingsContributions,
+      incomeSources,
+    };
+  }
+
+  // Ensure current month plan exists when viewing yearly/all
+  const currentMonthKey = getCurrentMonthKey();
+  if (period === 'all' || year === currentMonthKey.slice(0, 4)) {
+    await generateMonthlyPlan(userId, currentMonthKey);
+  }
+
+  let budgetsQuery = supabase
+    .from('monthly_budgets')
+    .select('*')
+    .eq('user_id', userId)
+    .order('month_key', { ascending: true });
+
+  let expensesQuery = supabase
+    .from('monthly_expenses')
+    .select('*')
+    .eq('user_id', userId)
+    .order('month_key', { ascending: false })
+    .order('due_date', { ascending: true, nullsFirst: false });
+
+  let txnsQuery = supabase
+    .from('transactions')
+    .select('*')
+    .eq('user_id', userId)
+    .order('occurred_at', { ascending: false });
+
+  let contribQuery = supabase
+    .from('savings_contributions')
+    .select('*, savings_goals(id, name, color)')
+    .eq('user_id', userId)
+    .order('contributed_at', { ascending: false });
+
+  if (period === 'yearly') {
+    const pattern = `${year}-%`;
+    budgetsQuery = budgetsQuery.like('month_key', pattern);
+    expensesQuery = expensesQuery.like('month_key', pattern);
+    txnsQuery = txnsQuery.like('month_key', pattern);
+    contribQuery = contribQuery.like('month_key', pattern);
+  }
+
+  const [budgetsRes, expensesRes, txnsRes, contribRes, incomeSources] = await Promise.all([
+    budgetsQuery,
+    expensesQuery,
+    txnsQuery,
+    contribQuery,
+    fetchIncomeSources(userId),
+  ]);
+
+  if (budgetsRes.error) throw budgetsRes.error;
+  if (expensesRes.error) throw expensesRes.error;
+  if (txnsRes.error) throw txnsRes.error;
+  if (contribRes.error) throw contribRes.error;
+
+  return {
+    budgets: (budgetsRes.data as MonthlyBudget[]).map((b) => ({
+      ...b,
+      planned_income: toNumeric(b.planned_income),
+    })),
+    monthlyExpenses: (expensesRes.data as MonthlyExpense[]).map(normalizeMonthlyExpense),
+    transactions: (txnsRes.data as Transaction[]).map(normalizeTransaction),
+    savingsContributions: (contribRes.data as SavingsContribution[]).map(normalizeContribution),
+    incomeSources,
+  };
 }

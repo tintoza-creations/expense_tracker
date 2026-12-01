@@ -13,6 +13,7 @@ import {
   deleteSavingsGoal,
   deleteTransactionAtomic,
   fetchCategories,
+  fetchDashboardPeriodData,
   fetchExpenseItemPayments,
   fetchIncomeSources,
   fetchMonthlyBudget,
@@ -24,6 +25,7 @@ import {
   fetchTransactions,
   generateMonthlyPlan,
   recordMonthlyExpensePayment,
+  type DashboardPeriod,
   updateCategory,
   updateMonthlyExpense,
   updateProfile,
@@ -32,6 +34,21 @@ import {
   upsertSavingsGoal,
 } from '@/services/financeService';
 import { getRecentMonthKeys } from '@/utils/dates';
+
+export function useDashboardPeriodData(
+  period: DashboardPeriod,
+  monthKey: string,
+  year: string
+) {
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  return useQuery({
+    queryKey: ['dashboard-period', userId, period, monthKey, year],
+    enabled: Boolean(userId),
+    queryFn: () => fetchDashboardPeriodData(userId!, { period, monthKey, year }),
+  });
+}
 
 export function useMonthlyPlanData(monthKey: string) {
   const { user } = useAuth();
@@ -161,6 +178,7 @@ export function useFinanceMutations() {
   const qc = useQueryClient();
 
   const invalidateFinance = () => {
+    qc.invalidateQueries({ queryKey: ['dashboard-period'] });
     qc.invalidateQueries({ queryKey: ['monthly-plan'] });
     qc.invalidateQueries({ queryKey: ['trends'] });
     qc.invalidateQueries({ queryKey: ['transactions-all'] });
@@ -213,6 +231,7 @@ export function useFinanceMutations() {
       mutationFn: (id: string) => deleteIncomeSource(user!.id, id),
       onSuccess: () => {
         qc.invalidateQueries({ queryKey: ['income-sources'] });
+        invalidateFinance();
       },
     }),
     createCategory: useMutation({

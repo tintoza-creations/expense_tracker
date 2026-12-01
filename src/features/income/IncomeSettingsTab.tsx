@@ -55,7 +55,7 @@ export function IncomeSettingsTab() {
     resolver: zodResolver(incomeSchema),
     defaultValues: {
       name: '',
-      amount: 25000,
+      amount: 0,
       frequency: 'monthly',
       is_salary: true,
       is_active: true,

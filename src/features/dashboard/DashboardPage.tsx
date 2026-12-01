@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowDownRight,
   ArrowUpRight,
+  Calendar,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   PiggyBank,
   PlusCircle,
@@ -24,97 +27,263 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
+  useDashboardPeriodData,
   useFinanceMutations,
-  useMonthlyPlanData,
   useTrendData,
 } from '@/hooks/useFinanceData';
 import {
   buildMonthlyTrends,
   calculateCategoryBreakdown,
   calculateMonthlySummary,
+  calculatePeriodPlannedIncome,
+  collectDistinctMonthKeys,
+  getActiveMonthlyIncomeTotal,
 } from '@/lib/calculations';
 import { formatINR } from '@/lib/currency';
-import { formatLocalDate, getCurrentMonthKey } from '@/utils/dates';
+import type { DashboardPeriod } from '@/services/financeService';
+import {
+  formatLocalDate,
+  formatMonthLabel,
+  getCurrentMonthKey,
+  getCurrentYear,
+  getYearMonthKeys,
+} from '@/utils/dates';
+
+function YearSelector({ year, onChange }: { year: string; onChange: (next: string) => void }) {
+  const currentYear = getCurrentYear();
+  const numericYear = Number(year);
+
+  return (
+    <div className="flex items-center gap-1.5 rounded-xl border border-border bg-white p-1 shadow-xs">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8"
+        onClick={() => onChange(String(numericYear - 1))}
+        aria-label="Previous year"
+      >
+        <ChevronLeft className="h-4 w-4" />
+      </Button>
+
+      <div className="flex items-center gap-1.5 px-2 text-sm font-semibold text-foreground min-w-[90px] justify-center">
+        <Calendar className="h-3.5 w-3.5 text-primary" />
+        <span>{year}</span>
+      </div>
+
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="h-8 w-8"
+        onClick={() => onChange(String(numericYear + 1))}
+        aria-label="Next year"
+      >
+        <ChevronRight className="h-4 w-4" />
+      </Button>
+
+      {year !== currentYear && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="h-8 px-2.5 text-xs"
+          onClick={() => onChange(currentYear)}
+        >
+          This Year
+        </Button>
+      )}
+    </div>
+  );
+}
 
 export function DashboardPage() {
-  const [monthKey, setMonthKey] = useState(getCurrentMonthKey);
+  const currentMonthKey = getCurrentMonthKey();
+  const [period, setPeriod] = useState<DashboardPeriod>('monthly');
+  const [monthKey, setMonthKey] = useState(currentMonthKey);
+  const [year, setYear] = useState(getCurrentYear);
   const [banner, setBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const planQuery = useMonthlyPlanData(monthKey);
+  const periodQuery = useDashboardPeriodData(period, monthKey, year);
   const trendQuery = useTrendData(monthKey, 6);
   const { createTransaction } = useFinanceMutations();
 
-  if (planQuery.isLoading) {
+  const periodData = periodQuery.data;
+
+  const summary = useMemo(() => {
+    if (!periodData) return null;
+    const { budgets, monthlyExpenses, transactions, savingsContributions, incomeSources } =
+      periodData;
+
+    const liveMonthlyIncome = getActiveMonthlyIncomeTotal(incomeSources);
+    let plannedIncome = 0;
+
+    if (period === 'monthly') {
+      const budget = budgets[0] ?? null;
+      plannedIncome =
+        monthKey >= currentMonthKey
+          ? liveMonthlyIncome
+          : (budget?.planned_income ?? liveMonthlyIncome);
+    } else {
+      plannedIncome = calculatePeriodPlannedIncome({
+        budgets,
+        incomeSources,
+        currentMonthKey,
+      });
+    }
+
+    return calculateMonthlySummary({
+      budget: budgets[0] ?? null,
+      monthlyExpenses,
+      transactions,
+      savingsContributions,
+      plannedIncomeOverride: plannedIncome,
+    });
+  }, [periodData, period, monthKey, currentMonthKey]);
+
+  const trends = useMemo(() => {
+    if (!periodData) return [];
+    if (period === 'monthly') {
+      return trendQuery.data
+        ? buildMonthlyTrends(
+            trendQuery.data.monthKeys,
+            trendQuery.data.transactions,
+            trendQuery.data.contributions
+          )
+        : [];
+    }
+    if (period === 'yearly') {
+      return buildMonthlyTrends(
+        getYearMonthKeys(year),
+        periodData.transactions,
+        periodData.savingsContributions
+      );
+    }
+    const allKeys = collectDistinctMonthKeys(
+      periodData.transactions,
+      periodData.savingsContributions,
+      periodData.budgets,
+      currentMonthKey
+    );
+    return buildMonthlyTrends(
+      allKeys,
+      periodData.transactions,
+      periodData.savingsContributions
+    );
+  }, [period, periodData, trendQuery.data, year, currentMonthKey]);
+
+  if (periodQuery.isLoading) {
     return <LoadingState message="Loading your dashboard..." />;
   }
 
-  if (planQuery.error || !planQuery.data) {
+  if (periodQuery.error || !periodData || !summary) {
     return (
       <ErrorState
         title="Could not load dashboard"
-        error={planQuery.error}
-        onRetry={() => planQuery.refetch()}
+        error={periodQuery.error}
+        onRetry={() => periodQuery.refetch()}
       />
     );
   }
 
-  const { budget, monthlyExpenses, transactions, savingsContributions } = planQuery.data;
-  const summary = calculateMonthlySummary({
-    budget,
-    monthlyExpenses,
-    transactions,
-    savingsContributions,
-  });
-
+  const { monthlyExpenses, transactions, savingsContributions, incomeSources } = periodData;
   const categoryBreakdown = calculateCategoryBreakdown(monthlyExpenses, transactions);
-  const trends = trendQuery.data
-    ? buildMonthlyTrends(
-        trendQuery.data.monthKeys,
-        trendQuery.data.transactions,
-        trendQuery.data.contributions
-      )
-    : [];
-
   const pendingItems = monthlyExpenses.filter((item) => item.status !== 'paid');
-  const salaryDifference = Math.max(0, summary.plannedIncome - summary.totalIncome);
+
+  const activeMonthlySources = incomeSources.filter(
+    (src) => src.is_active && src.frequency === 'monthly'
+  );
+  const primaryIncomeSource =
+    activeMonthlySources.find((s) => s.is_salary) ?? activeMonthlySources[0] ?? null;
+
+  const salaryDifference =
+    period === 'monthly' ? Math.max(0, summary.plannedIncome - summary.totalIncome) : 0;
+
+  const periodScopeLabel =
+    period === 'monthly'
+      ? formatMonthLabel(monthKey)
+      : period === 'yearly'
+        ? `Year ${year}`
+        : 'All Time';
+
+  const incomeLabel =
+    period === 'monthly'
+      ? 'Monthly Income'
+      : period === 'yearly'
+        ? 'Yearly Income'
+        : 'Total Income';
 
   const handleRecordPlannedSalary = async () => {
     setBanner(null);
     const amountToLog = salaryDifference > 0 ? salaryDifference : summary.plannedIncome;
     if (amountToLog <= 0) return;
 
+    const sourceTitle = primaryIncomeSource?.name || 'Salary';
+
     try {
       await createTransaction.mutateAsync({
         month_key: monthKey,
         type: 'income',
-        title: 'Monthly Salary',
+        title: sourceTitle,
         amount: amountToLog,
-        category_name: 'Salary',
+        category_name: 'Income',
+        income_source_id: primaryIncomeSource?.id ?? null,
         occurred_at: new Date().toISOString(),
-        notes: 'Logged from planned monthly salary',
+        notes: `Logged from Settings (${sourceTitle})`,
       });
       setBanner({
         type: 'success',
-        message: `Recorded ${formatINR(amountToLog)} salary income for ${monthKey}.`,
+        message: `Recorded ${formatINR(amountToLog)} (${sourceTitle}) for ${monthKey}.`,
       });
     } catch (err) {
       setBanner({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to record salary',
+        message: err instanceof Error ? err.message : 'Failed to record income',
       });
     }
   };
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Financial Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Live overview of received income, actual payments, savings & pending bills
+            Live database overview ({periodScopeLabel}) of income, expenses, savings & pending bills
           </p>
         </div>
-        <MonthSelector monthKey={monthKey} onChange={setMonthKey} />
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* All / Yearly / Monthly Filter */}
+          <div
+            role="group"
+            aria-label="Dashboard period filter"
+            className="inline-flex rounded-xl border border-border bg-white p-1 shadow-xs"
+          >
+            {(['all', 'yearly', 'monthly'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setPeriod(mode)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition-all cursor-pointer ${
+                  period === mode
+                    ? 'bg-gradient-to-r from-fuchsia-600 to-pink-600 text-white shadow-xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {mode}
+              </button>
+            ))}
+          </div>
+
+          {period === 'monthly' && <MonthSelector monthKey={monthKey} onChange={setMonthKey} />}
+          {period === 'yearly' && <YearSelector year={year} onChange={setYear} />}
+          {period === 'all' && (
+            <Badge variant="default" className="h-9 px-3 text-xs font-semibold">
+              All Recorded Data
+            </Badge>
+          )}
+        </div>
       </div>
 
       {banner && (
@@ -125,17 +294,17 @@ export function DashboardPage() {
         />
       )}
 
-      {salaryDifference > 0 && (
+      {period === 'monthly' && salaryDifference > 0 && (
         <Card className="border-fuchsia-300 bg-gradient-to-r from-fuchsia-50 via-white to-pink-50">
           <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="space-y-0.5">
               <p className="text-sm font-semibold text-foreground">
-                Expected monthly income: {formatINR(summary.plannedIncome)}
+                Configured monthly income (from Settings): {formatINR(summary.plannedIncome)}
               </p>
               <p className="text-xs text-muted-foreground">
                 {summary.totalIncome === 0
-                  ? 'Mark your salary as received once credited so your Available Balance updates accurately.'
-                  : `Remaining planned income to receive: ${formatINR(salaryDifference)}.`}
+                  ? 'Mark your income as received once credited so your Available Balance updates accurately.'
+                  : `Remaining configured income to receive: ${formatINR(salaryDifference)}.`}
               </p>
             </div>
             <Button
@@ -176,14 +345,16 @@ export function DashboardPage() {
         <Card>
           <CardHeader className="pb-2">
             <div className="flex items-center justify-between">
-              <CardDescription>Total Monthly Income</CardDescription>
+              <CardDescription>{incomeLabel}</CardDescription>
               <ArrowUpRight className="h-4 w-4 text-emerald-600" />
             </div>
             <CardTitle className="text-xl font-bold">{formatINR(summary.totalIncome)}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-[11px] text-muted-foreground">
-              Planned: {formatINR(summary.plannedIncome)}
+              {summary.plannedIncome > 0
+                ? `Configured: ${formatINR(summary.plannedIncome)}`
+                : 'No active income in Settings'}
             </p>
           </CardContent>
         </Card>
@@ -213,7 +384,7 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent>
             <p className="text-[11px] text-muted-foreground">
-              {savingsContributions.length} deposit(s) this month
+              {savingsContributions.length} deposit(s) in {periodScopeLabel}
             </p>
           </CardContent>
         </Card>
@@ -248,9 +419,9 @@ export function DashboardPage() {
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0">
           <div>
-            <CardTitle>Pending Monthly Payments</CardTitle>
+            <CardTitle>Pending Payments ({periodScopeLabel})</CardTitle>
             <CardDescription>
-              Checklist items awaiting full payment for this month
+              Checklist items awaiting full payment
             </CardDescription>
           </div>
           <Button variant="secondary" size="sm" asChild>
@@ -261,11 +432,11 @@ export function DashboardPage() {
           {pendingItems.length === 0 ? (
             <div className="flex items-center gap-2.5 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-800">
               <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
-              <span>All planned monthly expenses for {monthKey} are paid!</span>
+              <span>All planned expenses for {periodScopeLabel} are paid!</span>
             </div>
           ) : (
             <div className="divide-y divide-border">
-              {pendingItems.slice(0, 5).map((item) => {
+              {pendingItems.slice(0, 8).map((item) => {
                 const remaining = Math.max(0, item.planned_amount - item.paid_amount);
                 return (
                   <div
@@ -273,7 +444,7 @@ export function DashboardPage() {
                     className="flex items-center justify-between py-3 first:pt-0 last:pb-0 gap-3"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className="h-2.5 w-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: item.category_color }}
@@ -282,6 +453,9 @@ export function DashboardPage() {
                         <Badge variant={item.status === 'partial' ? 'warning' : 'outline'}>
                           {item.status === 'partial' ? 'Partial' : 'Pending'}
                         </Badge>
+                        {period !== 'monthly' && (
+                          <Badge variant="default">{item.month_key}</Badge>
+                        )}
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {item.category_name} · Due {formatLocalDate(item.due_date)}

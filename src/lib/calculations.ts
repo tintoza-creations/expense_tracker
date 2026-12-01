@@ -1,6 +1,7 @@
 import { format, parse } from 'date-fns';
 import { toNumeric } from '@/lib/currency';
 import type {
+  IncomeSource,
   MonthlyBudget,
   MonthlyExpense,
   MonthlyFinancialSummary,
@@ -17,6 +18,13 @@ function fromPaise(paise: number): number {
   return Math.round(paise) / 100;
 }
 
+export function getActiveMonthlyIncomeTotal(incomeSources: IncomeSource[]): number {
+  const totalPaise = incomeSources
+    .filter((src) => src.is_active && src.frequency === 'monthly')
+    .reduce((sum, src) => sum + toPaise(src.amount), 0);
+  return fromPaise(totalPaise);
+}
+
 /**
  * Core financial calculation formulas (Section 4):
  * - Total Income = Sum of received income
@@ -31,8 +39,10 @@ export function calculateMonthlySummary(params: {
   monthlyExpenses: MonthlyExpense[];
   transactions: Transaction[];
   savingsContributions: SavingsContribution[];
+  plannedIncomeOverride?: number;
 }): MonthlyFinancialSummary {
-  const { budget, monthlyExpenses, transactions, savingsContributions } = params;
+  const { budget, monthlyExpenses, transactions, savingsContributions, plannedIncomeOverride } =
+    params;
 
   const incomePaise = transactions
     .filter((t) => t.type === 'income')
@@ -70,7 +80,7 @@ export function calculateMonthlySummary(params: {
 
   return {
     totalIncome: fromPaise(incomePaise),
-    plannedIncome: toNumeric(budget?.planned_income ?? 0),
+    plannedIncome: toNumeric(plannedIncomeOverride ?? budget?.planned_income ?? 0),
     actualExpenses: fromPaise(actualExpensesPaise),
     totalPlannedExpenses: fromPaise(totalPlannedPaise),
     checklistPaidAmount: fromPaise(checklistPaidPaise),
@@ -81,6 +91,36 @@ export function calculateMonthlySummary(params: {
     partialCount,
     pendingCount,
   };
+}
+
+export function calculatePeriodPlannedIncome(params: {
+  budgets: MonthlyBudget[];
+  incomeSources: IncomeSource[];
+  currentMonthKey: string;
+}): number {
+  const { budgets, incomeSources, currentMonthKey } = params;
+  const liveMonthlyPaise = toPaise(getActiveMonthlyIncomeTotal(incomeSources));
+  const totalPaise = budgets.reduce((sum, b) => {
+    if (b.month_key >= currentMonthKey) {
+      return sum + liveMonthlyPaise;
+    }
+    return sum + toPaise(b.planned_income);
+  }, 0);
+  return fromPaise(totalPaise);
+}
+
+export function collectDistinctMonthKeys(
+  transactions: Transaction[],
+  contributions: SavingsContribution[],
+  budgets: MonthlyBudget[],
+  fallbackMonthKey: string
+): string[] {
+  const set = new Set<string>();
+  for (const t of transactions) set.add(t.month_key);
+  for (const c of contributions) set.add(c.month_key);
+  for (const b of budgets) set.add(b.month_key);
+  if (set.size === 0) set.add(fallbackMonthKey);
+  return Array.from(set).sort();
 }
 
 export interface CategoryBreakdownItem {
@@ -108,7 +148,6 @@ export function calculateCategoryBreakdown(
     map.set(key, existing);
   }
 
-  // Sum actual expense transactions by category_name
   for (const txn of transactions) {
     if (txn.type !== 'expense') continue;
     const key = txn.category_name || 'Other';
