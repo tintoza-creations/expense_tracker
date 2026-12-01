@@ -191,13 +191,19 @@ export function DashboardPage() {
   const pendingItems = monthlyExpenses.filter((item) => item.status !== 'paid');
 
   const activeMonthlySources = incomeSources.filter(
-    (src) => src.is_active && src.frequency === 'monthly'
+    (src) => src.is_active && src.frequency === 'monthly' && src.amount > 0
   );
-  const primaryIncomeSource =
-    activeMonthlySources.find((s) => s.is_salary) ?? activeMonthlySources[0] ?? null;
-
-  const salaryDifference =
-    period === 'monthly' ? Math.max(0, summary.plannedIncome - summary.totalIncome) : 0;
+  const uncreditedMonthlySources =
+    period === 'monthly'
+      ? activeMonthlySources.filter(
+          (src) =>
+            !transactions.some(
+              (t) =>
+                t.type === 'income' &&
+                (t.income_source_id === src.id || (!t.income_source_id && t.title === src.name))
+            )
+        )
+      : [];
 
   const periodScopeLabel =
     period === 'monthly'
@@ -213,32 +219,27 @@ export function DashboardPage() {
         ? 'Yearly Income'
         : 'Total Income';
 
-  const handleRecordPlannedSalary = async () => {
+  const handleCreditSource = async (src: (typeof activeMonthlySources)[number]) => {
     setBanner(null);
-    const amountToLog = salaryDifference > 0 ? salaryDifference : summary.plannedIncome;
-    if (amountToLog <= 0) return;
-
-    const sourceTitle = primaryIncomeSource?.name || 'Salary';
-
     try {
       await createTransaction.mutateAsync({
         month_key: monthKey,
         type: 'income',
-        title: sourceTitle,
-        amount: amountToLog,
+        title: src.name,
+        amount: src.amount,
         category_name: 'Income',
-        income_source_id: primaryIncomeSource?.id ?? null,
+        income_source_id: src.id,
         occurred_at: new Date().toISOString(),
-        notes: `Logged from Settings (${sourceTitle})`,
+        notes: `Credited for ${formatMonthLabel(monthKey)}`,
       });
       setBanner({
         type: 'success',
-        message: `Recorded ${formatINR(amountToLog)} (${sourceTitle}) for ${monthKey}.`,
+        message: `Credited ${formatINR(src.amount)} (${src.name}) for ${formatMonthLabel(monthKey)}.`,
       });
     } catch (err) {
       setBanner({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Failed to record income',
+        message: err instanceof Error ? err.message : 'Failed to credit income',
       });
     }
   };
@@ -294,31 +295,37 @@ export function DashboardPage() {
         />
       )}
 
-      {period === 'monthly' && salaryDifference > 0 && (
+      {period === 'monthly' && uncreditedMonthlySources.length > 0 && (
         <Card className="border-fuchsia-300 bg-gradient-to-r from-fuchsia-50 via-white to-pink-50">
-          <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-0.5">
-              <p className="text-sm font-semibold text-foreground">
-                Configured monthly income (from Settings): {formatINR(summary.plannedIncome)}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {summary.totalIncome === 0
-                  ? 'Mark your income as received once credited so your Available Balance updates accurately.'
-                  : `Remaining configured income to receive: ${formatINR(salaryDifference)}.`}
-              </p>
+          <CardContent className="p-4 space-y-3">
+            <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-sm font-semibold text-foreground">
+                  Pending Monthly Income Credits ({formatMonthLabel(monthKey)})
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Balance updates only when you click Credit for an allowance or salary.
+                </p>
+              </div>
+              <Button variant="ghost" size="sm" asChild>
+                <Link to="/settings">Manage in Settings</Link>
+              </Button>
             </div>
-            <Button
-              size="sm"
-              onClick={handleRecordPlannedSalary}
-              disabled={createTransaction.isPending}
-            >
-              <PlusCircle className="h-4 w-4" />
-              <span>
-                {createTransaction.isPending
-                  ? 'Recording...'
-                  : `Record ${formatINR(salaryDifference)} Received`}
-              </span>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {uncreditedMonthlySources.map((src) => (
+                <Button
+                  key={src.id}
+                  size="sm"
+                  onClick={() => handleCreditSource(src)}
+                  disabled={createTransaction.isPending}
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  <span>
+                    Credit {src.name} ({formatINR(src.amount)})
+                  </span>
+                </Button>
+              ))}
+            </div>
           </CardContent>
         </Card>
       )}
