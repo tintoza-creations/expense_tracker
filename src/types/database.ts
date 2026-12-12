@@ -175,11 +175,14 @@ export interface TodoItem {
   spent_amount: number | null;
   category_id: string | null;
   monthly_expense_id: string | null;
+  transaction_id: string | null;
+  created_new_expense: boolean;
   completed_at: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
   expense_categories?: Pick<ExpenseCategory, 'id' | 'name' | 'color'> | null;
+  monthly_expenses?: Pick<MonthlyExpense, 'id' | 'title' | 'month_key'> | null;
 }
 
 export interface MonthlyFinancialSummary {

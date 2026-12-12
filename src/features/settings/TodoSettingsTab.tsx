@@ -32,15 +32,19 @@ import { Switch } from '@/components/ui/switch';
 import {
   useCategoriesQuery,
   useFinanceMutations,
+  useMonthlyPlanData,
   useTodoItemsQuery,
 } from '@/hooks/useFinanceData';
 import { formatINR } from '@/lib/currency';
 import type { TodoItem } from '@/types/database';
 import {
   formatLocalDateTime,
+  getCurrentMonthKey,
   localDateInputToUtcIso,
   toLocalDateInputValue,
 } from '@/utils/dates';
+
+const NEW_EXPENSE_OPTION = '__new__';
 
 const createTodoSchema = z.object({
   name: z.string().min(1, 'Item name is required').max(120),
@@ -49,6 +53,7 @@ const createTodoSchema = z.object({
 const completeTodoSchema = z.object({
   spentMoney: z.boolean(),
   amount: z.coerce.number().min(0, 'Amount cannot be negative'),
+  targetMonthlyExpenseId: z.string(),
   category_id: z.string().optional(),
   spentDate: z.string().min(1, 'Date is required'),
   notes: z.string().max(300).optional(),
@@ -76,11 +81,16 @@ export function TodoSettingsTab() {
     defaultValues: {
       spentMoney: true,
       amount: 0,
+      targetMonthlyExpenseId: NEW_EXPENSE_OPTION,
       category_id: '',
       spentDate: toLocalDateInputValue(),
       notes: '',
     },
   });
+
+  const watchedSpentDate = completeForm.watch('spentDate');
+  const activeMonthKey = watchedSpentDate ? watchedSpentDate.slice(0, 7) : getCurrentMonthKey();
+  const monthlyPlanQuery = useMonthlyPlanData(activeMonthKey);
 
   useEffect(() => {
     if (completingItem) {
@@ -88,6 +98,7 @@ export function TodoSettingsTab() {
       completeForm.reset({
         spentMoney: true,
         amount: 0,
+        targetMonthlyExpenseId: NEW_EXPENSE_OPTION,
         category_id: defaultCatId,
         spentDate: toLocalDateInputValue(),
         notes: '',
@@ -100,7 +111,11 @@ export function TodoSettingsTab() {
 
   const items = todoQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
+  const monthExpenses = monthlyPlanQuery.data?.monthlyExpenses ?? [];
+
   const spentMoney = completeForm.watch('spentMoney');
+  const selectedTargetId = completeForm.watch('targetMonthlyExpenseId');
+  const isMappingExisting = selectedTargetId !== NEW_EXPENSE_OPTION;
 
   const onCreateItem = async (values: CreateTodoValues) => {
     setBanner(null);
@@ -128,7 +143,7 @@ export function TodoSettingsTab() {
       setBanner({
         type: 'success',
         message: item.monthly_expense_id
-          ? `Reopened "${item.name}" and removed its linked monthly expense.`
+          ? `Reopened "${item.name}" and reversed its linked monthly expense payment.`
           : `Marked "${item.name}" as pending again.`,
       });
     } catch (err) {
@@ -150,6 +165,10 @@ export function TodoSettingsTab() {
 
     const spentAmount = values.spentMoney ? values.amount : 0;
     const monthKey = values.spentDate.slice(0, 7);
+    const targetExpense =
+      values.spentMoney && values.targetMonthlyExpenseId !== NEW_EXPENSE_OPTION
+        ? monthExpenses.find((e) => e.id === values.targetMonthlyExpenseId)
+        : undefined;
 
     try {
       await completeTodoItem.mutateAsync({
@@ -159,12 +178,15 @@ export function TodoSettingsTab() {
         monthKey,
         occurredAt: localDateInputToUtcIso(values.spentDate),
         notes: values.notes?.trim() || null,
+        targetMonthlyExpenseId: targetExpense?.id ?? null,
       });
       setBanner({
         type: 'success',
         message:
           spentAmount > 0
-            ? `Completed "${completingItem.name}" and added ${formatINR(spentAmount)} to ${monthKey} Monthly Expense.`
+            ? targetExpense
+              ? `Completed "${completingItem.name}" and mapped ${formatINR(spentAmount)} to "${targetExpense.title}" (${monthKey}).`
+              : `Completed "${completingItem.name}" and added ${formatINR(spentAmount)} to ${monthKey} Monthly Expense.`
             : `Marked "${completingItem.name}" as completed.`,
       });
       setCompletingItem(null);
@@ -204,7 +226,7 @@ export function TodoSettingsTab() {
         <CardHeader>
           <CardTitle>To Do List</CardTitle>
           <CardDescription>
-            Create tasks by name. Checking an item as completed lets you log spending directly into Monthly Expenses.
+            Create tasks by name. Checking an item as completed lets you log spending as a new expense or map it to an existing Monthly Expense.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -218,7 +240,7 @@ export function TodoSettingsTab() {
               </Label>
               <Input
                 id="todo-name"
-                placeholder="Enter task name (e.g., Buy Headphones, Bike Service)"
+                placeholder="Enter task name (e.g., Bought Dress, Bike Service)"
                 {...createForm.register('name')}
               />
               {createForm.formState.errors.name && (
@@ -244,7 +266,7 @@ export function TodoSettingsTab() {
               <EmptyState
                 icon={<ListTodo className="h-5 w-5" />}
                 title="No To Do items yet"
-                description="Add a task name above, then check it off when done to optionally log its expense."
+                description="Add a task name above, then check it off when done to optionally map or log its expense."
               />
             </div>
           ) : (
@@ -284,7 +306,10 @@ export function TodoSettingsTab() {
                         {item.is_completed && <Badge variant="success">Completed</Badge>}
                         {item.spent_amount && item.spent_amount > 0 && (
                           <Badge variant="primary">
-                            Spent {formatINR(item.spent_amount)} · Added to Monthly Expense
+                            Spent {formatINR(item.spent_amount)}
+                            {!item.created_new_expense && item.monthly_expenses
+                              ? ` · Mapped to ${item.monthly_expenses.title}`
+                              : ' · Added to Monthly Expense'}
                           </Badge>
                         )}
                         {item.expense_categories && (
@@ -316,7 +341,7 @@ export function TodoSettingsTab() {
         </CardContent>
       </Card>
 
-      {/* Complete To Do & Log Spending Modal */}
+      {/* Complete To Do & Map/Log Spending Modal */}
       <Dialog
         open={Boolean(completingItem)}
         onOpenChange={(open) => !open && setCompletingItem(null)}
@@ -325,7 +350,7 @@ export function TodoSettingsTab() {
           <DialogHeader>
             <DialogTitle>Complete — {completingItem?.name}</DialogTitle>
             <DialogDescription>
-              Did you spend money for this task? If enabled, it will be added directly to your Monthly Expense checklist.
+              Log spent money against an existing Monthly Expense (e.g. Personal Expense) or add it as a new item.
             </DialogDescription>
           </DialogHeader>
 
@@ -334,7 +359,7 @@ export function TodoSettingsTab() {
               <div>
                 <p className="text-sm font-medium">Spent money for this task</p>
                 <p className="text-xs text-muted-foreground">
-                  Adds a paid expense entry to Monthly Plan & Transactions
+                  Updates Monthly Plan & Transactions
                 </p>
               </div>
               <Switch
@@ -363,28 +388,71 @@ export function TodoSettingsTab() {
 
                   <div className="space-y-1.5">
                     <Label htmlFor="todo-date">Date</Label>
-                    <Input id="todo-date" type="date" {...completeForm.register('spentDate')} />
+                    <Input
+                      id="todo-date"
+                      type="date"
+                      {...completeForm.register('spentDate')}
+                      onChange={(e) => {
+                        completeForm.setValue('spentDate', e.target.value);
+                        completeForm.setValue('targetMonthlyExpenseId', NEW_EXPENSE_OPTION);
+                      }}
+                    />
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label>Category</Label>
+                  <Label>Use from existing Monthly Expense ({activeMonthKey})</Label>
                   <Select
-                    value={completeForm.watch('category_id') ?? ''}
-                    onValueChange={(val) => completeForm.setValue('category_id', val)}
+                    value={selectedTargetId}
+                    onValueChange={(val) =>
+                      completeForm.setValue('targetMonthlyExpenseId', val)
+                    }
                   >
                     <SelectTrigger>
-                      <SelectValue placeholder="Choose category" />
+                      <SelectValue placeholder="Choose existing expense or add new" />
                     </SelectTrigger>
                     <SelectContent>
-                      {categories.map((cat) => (
-                        <SelectItem key={cat.id} value={cat.id}>
-                          {cat.name}
-                        </SelectItem>
-                      ))}
+                      <SelectItem value={NEW_EXPENSE_OPTION}>
+                        + Add as new Monthly Expense
+                      </SelectItem>
+                      {monthExpenses.map((exp) => {
+                        const remaining = Math.max(0, exp.planned_amount - exp.paid_amount);
+                        return (
+                          <SelectItem key={exp.id} value={exp.id}>
+                            {exp.title} ({exp.category_name} · Remaining {formatINR(remaining)} of{' '}
+                            {formatINR(exp.planned_amount)})
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    {isMappingExisting
+                      ? 'This amount will be recorded as a payment on the selected Monthly Expense item.'
+                      : 'Creates a new paid expense item in Monthly Plan for this month.'}
+                  </p>
                 </div>
+
+                {!isMappingExisting && (
+                  <div className="space-y-1.5">
+                    <Label>Category</Label>
+                    <Select
+                      value={completeForm.watch('category_id') ?? ''}
+                      onValueChange={(val) => completeForm.setValue('category_id', val)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Choose category" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {categories.map((cat) => (
+                          <SelectItem key={cat.id} value={cat.id}>
+                            {cat.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
 
                 <div className="space-y-1.5">
                   <Label htmlFor="todo-notes">Notes (optional)</Label>
@@ -408,9 +476,11 @@ export function TodoSettingsTab() {
               <Button type="submit" disabled={completeTodoItem.isPending}>
                 {completeTodoItem.isPending
                   ? 'Saving...'
-                  : spentMoney
-                    ? 'Complete & Add Expense'
-                    : 'Mark Completed'}
+                  : !spentMoney
+                    ? 'Mark Completed'
+                    : isMappingExisting
+                      ? 'Complete & Map Expense'
+                      : 'Complete & Add Expense'}
               </Button>
             </div>
           </form>

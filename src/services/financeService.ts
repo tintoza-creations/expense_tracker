@@ -905,7 +905,7 @@ export async function fetchDashboardPeriodData(
 export async function fetchTodoItems(userId: string): Promise<TodoItem[]> {
   const { data, error } = await supabase
     .from('todo_items')
-    .select('*, expense_categories(id, name, color)')
+    .select('*, expense_categories(id, name, color), monthly_expenses(id, title, month_key)')
     .eq('user_id', userId)
     .order('is_completed', { ascending: true })
     .order('created_at', { ascending: false });
@@ -917,7 +917,7 @@ export async function createTodoItem(userId: string, name: string): Promise<Todo
   const { data, error } = await supabase
     .from('todo_items')
     .insert({ user_id: userId, name })
-    .select('*, expense_categories(id, name, color)')
+    .select('*, expense_categories(id, name, color), monthly_expenses(id, title, month_key)')
     .single();
   if (error) throw error;
   return normalizeTodoItem(data as TodoItem);
@@ -930,6 +930,7 @@ export async function completeTodoItem(payload: {
   monthKey: string;
   occurredAt: string;
   notes?: string | null;
+  targetMonthlyExpenseId?: string | null;
 }): Promise<TodoItem> {
   const { data, error } = await supabase.rpc('complete_todo_item', {
     p_todo_id: payload.todoId,
@@ -938,6 +939,7 @@ export async function completeTodoItem(payload: {
     p_month_key: payload.monthKey,
     p_occurred_at: payload.occurredAt,
     p_notes: payload.notes ?? null,
+    p_target_monthly_expense_id: payload.targetMonthlyExpenseId ?? null,
   });
   if (error) throw error;
   return normalizeTodoItem(data as TodoItem);
