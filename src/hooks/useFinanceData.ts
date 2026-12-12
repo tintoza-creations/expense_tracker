@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import {
+  completeTodoItem,
   createCategory,
   createMonthlyExpense,
   createSavingsContribution,
+  createTodoItem,
   createTransaction,
   deleteCategory,
   deleteIncomeSource,
@@ -13,6 +15,7 @@ import {
   deleteRecurringExpense,
   deleteSavingsContribution,
   deleteSavingsGoal,
+  deleteTodoItem,
   deleteTransactionAtomic,
   fetchCategories,
   fetchDashboardPeriodData,
@@ -26,10 +29,12 @@ import {
   fetchRecurringExpenses,
   fetchSavingsContributions,
   fetchSavingsGoals,
+  fetchTodoItems,
   fetchTransactions,
   generateMonthlyPlan,
   recordLoanRepayment,
   recordMonthlyExpensePayment,
+  reopenTodoItem,
   type DashboardPeriod,
   updateCategory,
   updateMonthlyExpense,
@@ -201,6 +206,17 @@ export function useLoanRepayments(loanId: string | null) {
   });
 }
 
+export function useTodoItemsQuery() {
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  return useQuery({
+    queryKey: ['todo-items', userId],
+    enabled: Boolean(userId),
+    queryFn: () => fetchTodoItems(userId!),
+  });
+}
+
 export function useFinanceMutations() {
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -215,6 +231,7 @@ export function useFinanceMutations() {
     qc.invalidateQueries({ queryKey: ['recurring-expenses'] });
     qc.invalidateQueries({ queryKey: ['loans'] });
     qc.invalidateQueries({ queryKey: ['loan-repayments'] });
+    qc.invalidateQueries({ queryKey: ['todo-items'] });
   };
 
   return {
@@ -351,6 +368,26 @@ export function useFinanceMutations() {
     deleteLoanRepayment: useMutation({
       mutationFn: (repaymentId: string) => deleteLoanRepaymentAtomic(repaymentId),
       onSuccess: invalidateFinance,
+    }),
+    createTodoItem: useMutation({
+      mutationFn: (name: string) => createTodoItem(user!.id, name),
+      onSuccess: () => {
+        qc.invalidateQueries({ queryKey: ['todo-items'] });
+      },
+    }),
+    completeTodoItem: useMutation({
+      mutationFn: completeTodoItem,
+      onSuccess: invalidateFinance,
+    }),
+    reopenTodoItem: useMutation({
+      mutationFn: (todoId: string) => reopenTodoItem(todoId),
+      onSuccess: invalidateFinance,
+    }),
+    deleteTodoItem: useMutation({
+      mutationFn: (id: string) => deleteTodoItem(user!.id, id),
+      onSuccess: () => {
+        qc.invalidateQueries({ queryKey: ['todo-items'] });
+      },
     }),
   };
 }

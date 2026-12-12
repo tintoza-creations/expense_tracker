@@ -167,6 +167,21 @@ export interface LoanRepayment {
   person_loans?: { affects_balance: boolean } | null;
 }
 
+export interface TodoItem {
+  id: string;
+  user_id: string;
+  name: string;
+  is_completed: boolean;
+  spent_amount: number | null;
+  category_id: string | null;
+  monthly_expense_id: string | null;
+  completed_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  expense_categories?: Pick<ExpenseCategory, 'id' | 'name' | 'color'> | null;
+}
+
 export interface MonthlyFinancialSummary {
   totalIncome: number;
   plannedIncome: number;

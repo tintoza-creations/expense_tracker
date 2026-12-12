@@ -12,6 +12,7 @@ import type {
   RecurringExpense,
   SavingsContribution,
   SavingsGoal,
+  TodoItem,
   Transaction,
 } from '@/types/database';
 
@@ -71,6 +72,13 @@ function normalizeLoanRepayment(row: LoanRepayment): LoanRepayment {
   return {
     ...row,
     amount: toNumeric(row.amount),
+  };
+}
+
+function normalizeTodoItem(row: TodoItem): TodoItem {
+  return {
+    ...row,
+    spent_amount: row.spent_amount !== null ? toNumeric(row.spent_amount) : null,
   };
 }
 
@@ -891,4 +899,63 @@ export async function fetchDashboardPeriodData(
     loans: (loansRes.data as PersonLoan[]).map(normalizeLoan),
     loanRepayments: (repaymentsRes.data as LoanRepayment[]).map(normalizeLoanRepayment),
   };
+}
+
+// Settings To Do Items
+export async function fetchTodoItems(userId: string): Promise<TodoItem[]> {
+  const { data, error } = await supabase
+    .from('todo_items')
+    .select('*, expense_categories(id, name, color)')
+    .eq('user_id', userId)
+    .order('is_completed', { ascending: true })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data as TodoItem[]).map(normalizeTodoItem);
+}
+
+export async function createTodoItem(userId: string, name: string): Promise<TodoItem> {
+  const { data, error } = await supabase
+    .from('todo_items')
+    .insert({ user_id: userId, name })
+    .select('*, expense_categories(id, name, color)')
+    .single();
+  if (error) throw error;
+  return normalizeTodoItem(data as TodoItem);
+}
+
+export async function completeTodoItem(payload: {
+  todoId: string;
+  spentAmount: number;
+  categoryId: string | null;
+  monthKey: string;
+  occurredAt: string;
+  notes?: string | null;
+}): Promise<TodoItem> {
+  const { data, error } = await supabase.rpc('complete_todo_item', {
+    p_todo_id: payload.todoId,
+    p_spent_amount: payload.spentAmount,
+    p_category_id: payload.categoryId,
+    p_month_key: payload.monthKey,
+    p_occurred_at: payload.occurredAt,
+    p_notes: payload.notes ?? null,
+  });
+  if (error) throw error;
+  return normalizeTodoItem(data as TodoItem);
+}
+
+export async function reopenTodoItem(todoId: string): Promise<TodoItem> {
+  const { data, error } = await supabase.rpc('reopen_todo_item', {
+    p_todo_id: todoId,
+  });
+  if (error) throw error;
+  return normalizeTodoItem(data as TodoItem);
+}
+
+export async function deleteTodoItem(userId: string, id: string): Promise<void> {
+  const { error } = await supabase
+    .from('todo_items')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId);
+  if (error) throw error;
 }

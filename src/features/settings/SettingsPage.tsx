@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { CategoriesSettingsTab } from '@/features/categories/CategoriesSettingsTab';
 import { IncomeSettingsTab } from '@/features/income/IncomeSettingsTab';
 import { RecurringExpensesTab } from '@/features/recurring-expenses/RecurringExpensesTab';
+import { TodoSettingsTab } from '@/features/settings/TodoSettingsTab';
 import { useAuth } from '@/hooks/useAuth';
 import { useFinanceMutations, useProfileQuery } from '@/hooks/useFinanceData';
 
@@ -53,6 +54,7 @@ export function SettingsPage() {
           <TabsTrigger value="recurring">Recurring Expenses</TabsTrigger>
           <TabsTrigger value="income">Salary & Income</TabsTrigger>
           <TabsTrigger value="categories">Categories</TabsTrigger>
+          <TabsTrigger value="todo">To Do</TabsTrigger>
           <TabsTrigger value="account">Account</TabsTrigger>
         </TabsList>
 
@@ -66,6 +68,10 @@ export function SettingsPage() {
 
         <TabsContent value="categories">
           <CategoriesSettingsTab />
+        </TabsContent>
+
+        <TabsContent value="todo">
+          <TodoSettingsTab />
         </TabsContent>
 
         <TabsContent value="account" className="space-y-4">
