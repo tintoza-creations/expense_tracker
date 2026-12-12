@@ -317,7 +317,7 @@ export function DashboardPage() {
                 </p>
               </div>
               <Button variant="ghost" size="sm" asChild>
-                <Link to="/settings">Manage in Settings</Link>
+                <Link to="/settings?section=income">Manage in Settings</Link>
               </Button>
             </div>
             <div className="flex flex-wrap gap-2">
