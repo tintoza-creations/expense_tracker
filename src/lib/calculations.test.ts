@@ -11,8 +11,10 @@ import {
 import { formatINR } from '@/lib/currency';
 import type {
   IncomeSource,
+  LoanRepayment,
   MonthlyBudget,
   MonthlyExpense,
+  PersonLoan,
   SavingsContribution,
   SavingsGoal,
   Transaction,
@@ -327,5 +329,70 @@ describe('Financial calculations', () => {
     expect(
       collectDistinctMonthKeys(transactions, savingsContributions, [pastBudget, currentBudget], '2026-12')
     ).toEqual(['2026-11', '2026-12']);
+  });
+
+  it('adjusts available balance for money given and partial returns when affects_balance is enabled', () => {
+    const loans: PersonLoan[] = [
+      {
+        id: 'l1',
+        user_id: 'u1',
+        month_key: '2026-12',
+        person_name: 'Ramesh',
+        amount: 2000,
+        returned_amount: 500,
+        status: 'partial',
+        given_at: '2026-12-09T10:00:00Z',
+        due_date: null,
+        last_returned_at: '2026-12-10T10:00:00Z',
+        affects_balance: true,
+        notes: null,
+        created_at: '2026-12-09T10:00:00Z',
+        updated_at: '2026-12-10T10:00:00Z',
+      },
+      {
+        id: 'l2',
+        user_id: 'u1',
+        month_key: '2026-12',
+        person_name: 'Informal',
+        amount: 1000,
+        returned_amount: 0,
+        status: 'pending',
+        given_at: '2026-12-09T10:00:00Z',
+        due_date: null,
+        last_returned_at: null,
+        affects_balance: false,
+        notes: null,
+        created_at: '2026-12-09T10:00:00Z',
+        updated_at: '2026-12-09T10:00:00Z',
+      },
+    ];
+
+    const loanRepayments: LoanRepayment[] = [
+      {
+        id: 'r1',
+        user_id: 'u1',
+        loan_id: 'l1',
+        month_key: '2026-12',
+        amount: 500,
+        returned_at: '2026-12-10T10:00:00Z',
+        notes: null,
+        created_at: '2026-12-10T10:00:00Z',
+        updated_at: '2026-12-10T10:00:00Z',
+        person_loans: { affects_balance: true },
+      },
+    ];
+
+    const summary = calculateMonthlySummary({
+      budget,
+      monthlyExpenses,
+      transactions,
+      savingsContributions,
+      loans,
+      loanRepayments,
+    });
+
+    // 25,000 - 14,000 - 5,000 - (2,000 - 500) = 4,500
+    expect(summary.netGivenAmount).toBe(1500);
+    expect(summary.availableBalance).toBe(4500);
   });
 });

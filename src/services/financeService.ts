@@ -4,8 +4,10 @@ import { getCurrentMonthKey } from '@/utils/dates';
 import type {
   ExpenseCategory,
   IncomeSource,
+  LoanRepayment,
   MonthlyBudget,
   MonthlyExpense,
+  PersonLoan,
   Profile,
   RecurringExpense,
   SavingsContribution,
@@ -51,6 +53,21 @@ function normalizeGoal(row: SavingsGoal): SavingsGoal {
 }
 
 function normalizeContribution(row: SavingsContribution): SavingsContribution {
+  return {
+    ...row,
+    amount: toNumeric(row.amount),
+  };
+}
+
+function normalizeLoan(row: PersonLoan): PersonLoan {
+  return {
+    ...row,
+    amount: toNumeric(row.amount),
+    returned_amount: toNumeric(row.returned_amount),
+  };
+}
+
+function normalizeLoanRepayment(row: LoanRepayment): LoanRepayment {
   return {
     ...row,
     amount: toNumeric(row.amount),
@@ -617,6 +634,132 @@ export async function deleteSavingsContribution(userId: string, id: string): Pro
   if (error) throw error;
 }
 
+// Money Given / Lending
+export async function fetchLoans(userId: string, monthKeys?: string[]): Promise<PersonLoan[]> {
+  let query = supabase
+    .from('person_loans')
+    .select('*')
+    .eq('user_id', userId)
+    .order('given_at', { ascending: false });
+
+  if (monthKeys && monthKeys.length > 0) {
+    query = query.in('month_key', monthKeys);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data as PersonLoan[]).map(normalizeLoan);
+}
+
+export async function fetchLoanRepayments(
+  userId: string,
+  loanId?: string,
+  monthKeys?: string[]
+): Promise<LoanRepayment[]> {
+  let query = supabase
+    .from('loan_repayments')
+    .select('*, person_loans(affects_balance)')
+    .eq('user_id', userId)
+    .order('returned_at', { ascending: false });
+
+  if (loanId) {
+    query = query.eq('loan_id', loanId);
+  }
+  if (monthKeys && monthKeys.length > 0) {
+    query = query.in('month_key', monthKeys);
+  }
+
+  const { data, error } = await query;
+  if (error) throw error;
+  return (data as LoanRepayment[]).map(normalizeLoanRepayment);
+}
+
+export async function upsertLoan(
+  userId: string,
+  payload: {
+    id?: string;
+    person_name: string;
+    amount: number;
+    month_key: string;
+    given_at: string;
+    due_date: string | null;
+    affects_balance: boolean;
+    notes: string | null;
+  }
+): Promise<PersonLoan> {
+  const { id, ...rest } = payload;
+  if (id) {
+    const { data: existing, error: fetchErr } = await supabase
+      .from('person_loans')
+      .select('returned_amount')
+      .eq('id', id)
+      .eq('user_id', userId)
+      .single();
+    if (fetchErr) throw fetchErr;
+
+    const returnedAmt = toNumeric(existing.returned_amount);
+    const nextStatus =
+      returnedAmt <= 0 ? 'pending' : returnedAmt >= rest.amount ? 'returned' : 'partial';
+
+    const { data, error } = await supabase
+      .from('person_loans')
+      .update({ ...rest, status: nextStatus })
+      .eq('id', id)
+      .eq('user_id', userId)
+      .select()
+      .single();
+    if (error) throw error;
+    return normalizeLoan(data as PersonLoan);
+  }
+
+  const { data, error } = await supabase
+    .from('person_loans')
+    .insert({
+      ...rest,
+      user_id: userId,
+      returned_amount: 0,
+      status: 'pending',
+    })
+    .select()
+    .single();
+  if (error) throw error;
+  return normalizeLoan(data as PersonLoan);
+}
+
+export async function deleteLoan(userId: string, id: string): Promise<void> {
+  const { error } = await supabase
+    .from('person_loans')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId);
+  if (error) throw error;
+}
+
+export async function recordLoanRepayment(payload: {
+  loanId: string;
+  amount: number;
+  returnedAt?: string;
+  monthKey?: string;
+  notes?: string | null;
+}): Promise<PersonLoan> {
+  const { data, error } = await supabase.rpc('record_loan_repayment', {
+    p_loan_id: payload.loanId,
+    p_amount: payload.amount,
+    p_returned_at: payload.returnedAt ?? new Date().toISOString(),
+    p_notes: payload.notes ?? null,
+    p_month_key: payload.monthKey ?? null,
+  });
+  if (error) throw error;
+  return normalizeLoan(data as PersonLoan);
+}
+
+export async function deleteLoanRepaymentAtomic(repaymentId: string): Promise<void> {
+  const { error } = await supabase.rpc('delete_loan_repayment_atomic', {
+    p_repayment_id: repaymentId,
+  });
+  if (error) throw error;
+}
+
 export type DashboardPeriod = 'monthly' | 'yearly' | 'all';
 
 export interface DashboardPeriodData {
@@ -625,6 +768,8 @@ export interface DashboardPeriodData {
   transactions: Transaction[];
   savingsContributions: SavingsContribution[];
   incomeSources: IncomeSource[];
+  loans: PersonLoan[];
+  loanRepayments: LoanRepayment[];
 }
 
 export async function fetchDashboardPeriodData(
@@ -635,20 +780,31 @@ export async function fetchDashboardPeriodData(
 
   if (period === 'monthly') {
     await generateMonthlyPlan(userId, monthKey);
-    const [budget, monthlyExpenses, transactions, savingsContributions, incomeSources] =
-      await Promise.all([
-        fetchMonthlyBudget(userId, monthKey),
-        fetchMonthlyExpenses(userId, monthKey),
-        fetchTransactions(userId, [monthKey]),
-        fetchSavingsContributions(userId, [monthKey]),
-        fetchIncomeSources(userId),
-      ]);
+    const [
+      budget,
+      monthlyExpenses,
+      transactions,
+      savingsContributions,
+      incomeSources,
+      loans,
+      loanRepayments,
+    ] = await Promise.all([
+      fetchMonthlyBudget(userId, monthKey),
+      fetchMonthlyExpenses(userId, monthKey),
+      fetchTransactions(userId, [monthKey]),
+      fetchSavingsContributions(userId, [monthKey]),
+      fetchIncomeSources(userId),
+      fetchLoans(userId, [monthKey]),
+      fetchLoanRepayments(userId, undefined, [monthKey]),
+    ]);
     return {
       budgets: budget ? [budget] : [],
       monthlyExpenses,
       transactions,
       savingsContributions,
       incomeSources,
+      loans,
+      loanRepayments,
     };
   }
 
@@ -683,26 +839,45 @@ export async function fetchDashboardPeriodData(
     .eq('user_id', userId)
     .order('contributed_at', { ascending: false });
 
+  let loansQuery = supabase
+    .from('person_loans')
+    .select('*')
+    .eq('user_id', userId)
+    .order('given_at', { ascending: false });
+
+  let repaymentsQuery = supabase
+    .from('loan_repayments')
+    .select('*, person_loans(affects_balance)')
+    .eq('user_id', userId)
+    .order('returned_at', { ascending: false });
+
   if (period === 'yearly') {
     const pattern = `${year}-%`;
     budgetsQuery = budgetsQuery.like('month_key', pattern);
     expensesQuery = expensesQuery.like('month_key', pattern);
     txnsQuery = txnsQuery.like('month_key', pattern);
     contribQuery = contribQuery.like('month_key', pattern);
+    loansQuery = loansQuery.like('month_key', pattern);
+    repaymentsQuery = repaymentsQuery.like('month_key', pattern);
   }
 
-  const [budgetsRes, expensesRes, txnsRes, contribRes, incomeSources] = await Promise.all([
-    budgetsQuery,
-    expensesQuery,
-    txnsQuery,
-    contribQuery,
-    fetchIncomeSources(userId),
-  ]);
+  const [budgetsRes, expensesRes, txnsRes, contribRes, incomeSources, loansRes, repaymentsRes] =
+    await Promise.all([
+      budgetsQuery,
+      expensesQuery,
+      txnsQuery,
+      contribQuery,
+      fetchIncomeSources(userId),
+      loansQuery,
+      repaymentsQuery,
+    ]);
 
   if (budgetsRes.error) throw budgetsRes.error;
   if (expensesRes.error) throw expensesRes.error;
   if (txnsRes.error) throw txnsRes.error;
   if (contribRes.error) throw contribRes.error;
+  if (loansRes.error) throw loansRes.error;
+  if (repaymentsRes.error) throw repaymentsRes.error;
 
   return {
     budgets: (budgetsRes.data as MonthlyBudget[]).map((b) => ({
@@ -713,5 +888,7 @@ export async function fetchDashboardPeriodData(
     transactions: (txnsRes.data as Transaction[]).map(normalizeTransaction),
     savingsContributions: (contribRes.data as SavingsContribution[]).map(normalizeContribution),
     incomeSources,
+    loans: (loansRes.data as PersonLoan[]).map(normalizeLoan),
+    loanRepayments: (repaymentsRes.data as LoanRepayment[]).map(normalizeLoanRepayment),
   };
 }

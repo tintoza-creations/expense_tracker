@@ -112,8 +112,15 @@ export function DashboardPage() {
 
   const summary = useMemo(() => {
     if (!periodData) return null;
-    const { budgets, monthlyExpenses, transactions, savingsContributions, incomeSources } =
-      periodData;
+    const {
+      budgets,
+      monthlyExpenses,
+      transactions,
+      savingsContributions,
+      incomeSources,
+      loans,
+      loanRepayments,
+    } = periodData;
 
     const liveMonthlyIncome = getActiveMonthlyIncomeTotal(incomeSources);
     let plannedIncome = 0;
@@ -137,6 +144,8 @@ export function DashboardPage() {
       monthlyExpenses,
       transactions,
       savingsContributions,
+      loans,
+      loanRepayments,
       plannedIncomeOverride: plannedIncome,
     });
   }, [periodData, period, monthKey, currentMonthKey]);
@@ -344,7 +353,9 @@ export function DashboardPage() {
           </CardHeader>
           <CardContent>
             <p className="text-[11px] text-fuchsia-100/90">
-              Income − Actual Expenses − Savings
+              {summary.netGivenAmount !== 0
+                ? `Income − Expenses − Savings − Net Given (${formatINR(summary.netGivenAmount)})`
+                : 'Income − Actual Expenses − Savings'}
             </p>
           </CardContent>
         </Card>

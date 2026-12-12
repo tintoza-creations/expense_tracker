@@ -2,9 +2,11 @@ import { format, parse } from 'date-fns';
 import { toNumeric } from '@/lib/currency';
 import type {
   IncomeSource,
+  LoanRepayment,
   MonthlyBudget,
   MonthlyExpense,
   MonthlyFinancialSummary,
+  PersonLoan,
   SavingsContribution,
   SavingsGoal,
   Transaction,
@@ -39,10 +41,19 @@ export function calculateMonthlySummary(params: {
   monthlyExpenses: MonthlyExpense[];
   transactions: Transaction[];
   savingsContributions: SavingsContribution[];
+  loans?: PersonLoan[];
+  loanRepayments?: LoanRepayment[];
   plannedIncomeOverride?: number;
 }): MonthlyFinancialSummary {
-  const { budget, monthlyExpenses, transactions, savingsContributions, plannedIncomeOverride } =
-    params;
+  const {
+    budget,
+    monthlyExpenses,
+    transactions,
+    savingsContributions,
+    loans = [],
+    loanRepayments = [],
+    plannedIncomeOverride,
+  } = params;
 
   const incomePaise = transactions
     .filter((t) => t.type === 'income')
@@ -56,6 +67,16 @@ export function calculateMonthlySummary(params: {
     (sum, c) => sum + toPaise(c.amount),
     0
   );
+
+  const givenPaise = loans
+    .filter((l) => l.affects_balance)
+    .reduce((sum, l) => sum + toPaise(l.amount), 0);
+
+  const returnedPaise = loanRepayments
+    .filter((r) => r.person_loans?.affects_balance ?? true)
+    .reduce((sum, r) => sum + toPaise(r.amount), 0);
+
+  const netGivenPaise = givenPaise - returnedPaise;
 
   let totalPlannedPaise = 0;
   let checklistPaidPaise = 0;
@@ -76,7 +97,7 @@ export function calculateMonthlySummary(params: {
     else pendingCount += 1;
   }
 
-  const availablePaise = incomePaise - actualExpensesPaise - totalSavingsPaise;
+  const availablePaise = incomePaise - actualExpensesPaise - totalSavingsPaise - netGivenPaise;
 
   return {
     totalIncome: fromPaise(incomePaise),
@@ -86,6 +107,7 @@ export function calculateMonthlySummary(params: {
     checklistPaidAmount: fromPaise(checklistPaidPaise),
     pendingExpenses: fromPaise(pendingPaise),
     totalSavings: fromPaise(totalSavingsPaise),
+    netGivenAmount: fromPaise(netGivenPaise),
     availableBalance: fromPaise(availablePaise),
     paidCount,
     partialCount,

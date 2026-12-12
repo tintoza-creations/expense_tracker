@@ -1,4 +1,5 @@
 export type PaymentStatus = 'pending' | 'partial' | 'paid';
+export type LoanStatus = 'pending' | 'partial' | 'returned';
 export type TransactionType = 'income' | 'expense';
 export type IncomeFrequency = 'monthly' | 'one_time';
 
@@ -136,6 +137,36 @@ export interface SavingsContribution {
   savings_goals?: Pick<SavingsGoal, 'id' | 'name' | 'color'> | null;
 }
 
+export interface PersonLoan {
+  id: string;
+  user_id: string;
+  month_key: string;
+  person_name: string;
+  amount: number;
+  returned_amount: number;
+  status: LoanStatus;
+  given_at: string;
+  due_date: string | null;
+  last_returned_at: string | null;
+  affects_balance: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LoanRepayment {
+  id: string;
+  user_id: string;
+  loan_id: string;
+  month_key: string;
+  amount: number;
+  returned_at: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  person_loans?: { affects_balance: boolean } | null;
+}
+
 export interface MonthlyFinancialSummary {
   totalIncome: number;
   plannedIncome: number;
@@ -144,6 +175,7 @@ export interface MonthlyFinancialSummary {
   checklistPaidAmount: number;
   pendingExpenses: number;
   totalSavings: number;
+  netGivenAmount: number;
   availableBalance: number;
   paidCount: number;
   partialCount: number;

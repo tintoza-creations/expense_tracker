@@ -7,6 +7,8 @@ import {
   createTransaction,
   deleteCategory,
   deleteIncomeSource,
+  deleteLoan,
+  deleteLoanRepaymentAtomic,
   deleteMonthlyExpense,
   deleteRecurringExpense,
   deleteSavingsContribution,
@@ -16,6 +18,8 @@ import {
   fetchDashboardPeriodData,
   fetchExpenseItemPayments,
   fetchIncomeSources,
+  fetchLoanRepayments,
+  fetchLoans,
   fetchMonthlyBudget,
   fetchMonthlyExpenses,
   fetchProfile,
@@ -24,12 +28,14 @@ import {
   fetchSavingsGoals,
   fetchTransactions,
   generateMonthlyPlan,
+  recordLoanRepayment,
   recordMonthlyExpensePayment,
   type DashboardPeriod,
   updateCategory,
   updateMonthlyExpense,
   updateProfile,
   upsertIncomeSource,
+  upsertLoan,
   upsertRecurringExpense,
   upsertSavingsGoal,
 } from '@/services/financeService';
@@ -173,6 +179,28 @@ export function useSavingsData() {
   });
 }
 
+export function useLoansData() {
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  return useQuery({
+    queryKey: ['loans', userId],
+    enabled: Boolean(userId),
+    queryFn: () => fetchLoans(userId!),
+  });
+}
+
+export function useLoanRepayments(loanId: string | null) {
+  const { user } = useAuth();
+  const userId = user?.id;
+
+  return useQuery({
+    queryKey: ['loan-repayments', userId, loanId],
+    enabled: Boolean(userId && loanId),
+    queryFn: () => fetchLoanRepayments(userId!, loanId!),
+  });
+}
+
 export function useFinanceMutations() {
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -185,6 +213,8 @@ export function useFinanceMutations() {
     qc.invalidateQueries({ queryKey: ['expense-item-payments'] });
     qc.invalidateQueries({ queryKey: ['savings'] });
     qc.invalidateQueries({ queryKey: ['recurring-expenses'] });
+    qc.invalidateQueries({ queryKey: ['loans'] });
+    qc.invalidateQueries({ queryKey: ['loan-repayments'] });
   };
 
   return {
@@ -305,6 +335,22 @@ export function useFinanceMutations() {
       onSuccess: () => {
         qc.invalidateQueries({ queryKey: ['profile'] });
       },
+    }),
+    upsertLoan: useMutation({
+      mutationFn: (payload: Parameters<typeof upsertLoan>[1]) => upsertLoan(user!.id, payload),
+      onSuccess: invalidateFinance,
+    }),
+    deleteLoan: useMutation({
+      mutationFn: (id: string) => deleteLoan(user!.id, id),
+      onSuccess: invalidateFinance,
+    }),
+    recordLoanRepayment: useMutation({
+      mutationFn: recordLoanRepayment,
+      onSuccess: invalidateFinance,
+    }),
+    deleteLoanRepayment: useMutation({
+      mutationFn: (repaymentId: string) => deleteLoanRepaymentAtomic(repaymentId),
+      onSuccess: invalidateFinance,
     }),
   };
 }

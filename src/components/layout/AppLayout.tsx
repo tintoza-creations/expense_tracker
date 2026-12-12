@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   ArrowLeftRight,
   CheckSquare,
+  HandCoins,
   LayoutDashboard,
   LogOut,
   PiggyBank,
@@ -19,6 +20,7 @@ const navItems = [
   { to: '/monthly-plan', label: 'Monthly Plan', shortLabel: 'Plan', icon: CheckSquare },
   { to: '/transactions', label: 'Transactions', shortLabel: 'History', icon: ArrowLeftRight },
   { to: '/savings', label: 'Savings', shortLabel: 'Savings', icon: PiggyBank },
+  { to: '/lending', label: 'Money Given', shortLabel: 'Given', icon: HandCoins },
   { to: '/settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 
@@ -121,7 +123,7 @@ export function AppLayout() {
         className="fixed bottom-0 inset-x-0 z-40 border-t border-border bg-white/95 backdrop-blur md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {navItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -131,7 +133,7 @@ export function AppLayout() {
                 end={item.to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'flex flex-col items-center justify-center gap-1 py-2 text-[11px] font-medium transition-colors',
+                    'flex flex-col items-center justify-center gap-1 py-2 text-[10px] font-medium transition-colors',
                     isActive ? 'text-primary' : 'text-muted-foreground'
                   )
                 }

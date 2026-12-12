@@ -3,6 +3,7 @@ import { LoadingState } from '@/components/common/StateViews';
 import { AppLayout } from '@/components/layout/AppLayout';
 import { AuthPage } from '@/features/auth/AuthPage';
 import { DashboardPage } from '@/features/dashboard/DashboardPage';
+import { LendingPage } from '@/features/lending/LendingPage';
 import { MonthlyPlanPage } from '@/features/monthly-plan/MonthlyPlanPage';
 import { SavingsPage } from '@/features/savings/SavingsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
@@ -59,6 +60,7 @@ export const router = createBrowserRouter([
           { path: '/monthly-plan', element: <MonthlyPlanPage /> },
           { path: '/transactions', element: <TransactionsPage /> },
           { path: '/savings', element: <SavingsPage /> },
+          { path: '/lending', element: <LendingPage /> },
           { path: '/settings', element: <SettingsPage /> },
         ],
       },
